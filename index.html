@@ -1176,13 +1176,15 @@ html[data-px=night] #tab-rg.on{background:#7a4fd6!important;color:#fff!important
     </div>
     <div class="card ct-box" data-p="apw"></div>
     <div class="card">
-      <h3 style="margin-bottom:12px">&#x1F465; Barcha foydalanuvchilar</h3>
-      <p style="font-size:13px;color:var(--mut);margin-bottom:10px">Barcha o'quvchi va ustozlarning login va parollari. Kerak bo'lsa o'zgartirishingiz yoki o'chirishingiz mumkin.</p>
-      <button class="btn bg bsm" id="admin-allusers-toggle" onclick="toggleAdminPass()" style="margin-bottom:10px">&#x1F441; Parollarni ko'rsatish</button>
-      <div style="overflow-x:auto">
-        <table><thead><tr><th>Ism</th><th>Login</th><th>Parol</th><th>Rol</th><th>Sinf/Fan</th><th>Amal</th></tr></thead>
-        <tbody id="admin-allusers-tbody"></tbody></table>
+      <h3 style="margin-bottom:6px">&#x1F465; Foydalanuvchilar (maktablar bo'yicha)</h3>
+      <p style="font-size:13px;color:var(--mut);margin-bottom:10px">Har maktab alohida: maktab hisobi, ustozlari va sinflar bo'yicha o'quvchilari. Maktab nomini bosib oching.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <input type="search" id="au-q" placeholder="Ism yoki login bo'yicha qidirish" oninput="renderAdminAllUsers()" style="flex:1;min-width:180px">
+        <select id="au-role" onchange="renderAdminAllUsers()" style="width:auto"><option value="">Hammasi</option><option value="teacher">Ustozlar</option><option value="student">O'quvchilar</option></select>
+        <button class="btn bg bsm" id="admin-allusers-toggle" onclick="toggleAdminPass()">&#x1F441; Parollarni ko'rsatish</button>
       </div>
+      <div id="au-groups"></div>
+      <table style="display:none"><tbody id="admin-allusers-tbody"></tbody></table>
     </div>
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
@@ -1411,7 +1413,7 @@ var INIT_META = [{"topic": "Guruhlash qonuni", "questionsToAsk": 20}, {"topic": 
 
 var SK = 'edutest_v3';
 // APP_VER sw.js dagi CACHE bilan bir xil bo'lishi SHART (sw versiyasini oshirganda buni ham oshiring)
-var APP_VER = 'bilimtest-v180';
+var APP_VER = 'bilimtest-v181';
 (function(){
   try{
     if('serviceWorker' in navigator && navigator.serviceWorker.controller) return; // SW bor - o'zining yangilanish banneri ishlaydi
@@ -2847,6 +2849,7 @@ async function syncFromCloud() {
 
 // serverdan yangi baza kelgach ochiq o'quvchi sahifasi qayta
 function _rerenderAfterSync(){
+  try{ if(typeof ME!=='undefined'&&ME&&ME.role==='admin'){ var _f=(getDB().users||[]).find(function(x){ return x.id===ME.id; }); if(_f) ME=_f; renderAdminAllUsers(); } }catch(e){}
   try{
     if(typeof ME==='undefined'||!ME||ME.role!=='student'||S.mode) return;
     var pg=document.getElementById('pg-topic'); if(!pg||!pg.classList.contains('on')) return;
@@ -3336,7 +3339,7 @@ async function doLogin(){
   if(srv) _authToken=srv.token; // token bilan to'liq (rolga mos) baza keladi
   // Qurilmada shu foydalanuvchining nusxasi bor bo'lsa — panel darhol ochiladi, yangi baza fonda yuklanadi;
   // birinchi marta kirishda esa serverdan yuklanishini kutamiz
-  var _db0=getDB(), _hadLocal=!!srv&&(_db0.users||[]).some(function(x){return x.login===u&&x.role===authRole;})&&(_db0.userQs||[]).length>0;
+  var _db0=getDB(), _hadLocal=!!srv&&authRole!=='admin'&&(_db0.users||[]).some(function(x){return x.login===u&&x.role===authRole;})&&(_db0.userQs||[]).length>0;
   if(_hadLocal){ try{ syncFromCloud().then(function(){ try{ renderNotifBell(); }catch(e){} }); }catch(e){} }
   else { try{ await syncFromCloud(); }catch(e){} }
   var db=getDB(),found=null;
@@ -7959,19 +7962,61 @@ function toggleAdminPass(){
   _adminShowPass=!_adminShowPass;
   renderAdminAllUsers();
 }
+var _auOpen={};
+function _auRow(u){
+  var prof=!!(u.profile||u.parentId);
+  var roleLbl=u.role==='teacher'?(u.school&&!u.parentId?'Maktab hisobi':prof?'Ustoz profili':'Ustoz'):'O\'quvchi';
+  var extra=u.role==='teacher'?_cEsc(subjName(u.subject)||u.subject||''):_cEsc(u.cls||'');
+  var passShown=prof?'<span class="tm" title="Ustoz profili maktab hisobi orqali kiradi">profil</span>':!_adminShowPass?'&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;':(u.pass?_cEsc(u.pass):'<span title="Parol yuklanmadi — sahifani yangilang">&#8212;</span>');
+  return '<tr><td><strong>'+_cEsc(u.name)+'</strong></td><td>'+(prof?'<span class="tm">&#8212;</span>':_cEsc(u.login))+'</td><td class="ts tm" style="font-family:monospace">'+passShown+'</td><td><span class="bdg '+(u.role==='teacher'?'bbl':'bgy')+'">'+roleLbl+'</span></td><td class="ts">'+extra+'</td><td style="display:flex;gap:4px"><button class="btn bp bsm" onclick="adminEditUser(\''+u.id+'\')">&#x270F;&#65039;</button><button class="btn bd bsm" onclick="adminDelUser(\''+u.id+'\')">&#x1F5D1;&#65039;</button></td></tr>';
+}
+function _auTable(list){
+  return '<div style="overflow-x:auto"><table style="table-layout:fixed;min-width:640px"><colgroup><col style="width:26%"><col style="width:20%"><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:12%"></colgroup><thead><tr><th>Ism</th><th>Login</th><th>Parol</th><th>Rol</th><th>Sinf/Fan</th><th>Amal</th></tr></thead><tbody>'+list.map(_auRow).join('')+'</tbody></table></div>';
+}
+function _auToggle(k,el){ if(!((document.getElementById('au-q')||{}).value||'').trim()) _auOpen[k]=el.open; }
 function renderAdminAllUsers(){
   var db=getDB();
-  var users=db.users.filter(function(u){return u.role==='teacher'||u.role==='student';});
   var btn=document.getElementById('admin-allusers-toggle');
   if(btn)btn.innerHTML=_adminShowPass?'&#x1F648; Parollarni berkitish':'&#x1F441; Parollarni ko\'rsatish';
-  var tbody=document.getElementById('admin-allusers-tbody');
-  if(!tbody)return;
-  tbody.innerHTML=users.map(function(u){
-    var roleLbl=u.role==='teacher'?'Ustoz':'O\'quvchi';
-    var extra=u.role==='teacher'?(u.subject||''):(u.cls||'');
-    var passShown=_adminShowPass?u.pass:'&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;';
-    return '<tr><td><strong>'+_cEsc(u.name)+'</strong></td><td>'+_cEsc(u.login)+'</td><td class="ts tm" style="font-family:monospace">'+passShown+'</td><td><span class="bdg '+(u.role==='teacher'?'bbl':'bgy')+'">'+roleLbl+'</span></td><td class="ts">'+extra+'</td><td style="display:flex;gap:4px"><button class="btn bp bsm" onclick="adminEditUser(\''+u.id+'\')">&#x270F;&#65039;</button><button class="btn bd bsm" onclick="adminDelUser(\''+u.id+'\')">&#x1F5D1;&#65039;</button></td></tr>';
-  }).join('')||'<tr><td colspan="6" style="text-align:center;padding:14px;color:var(--mut)">Foydalanuvchilar yoq</td></tr>';
+  var host=document.getElementById('au-groups'); if(!host) return;
+  var q=((document.getElementById('au-q')||{}).value||'').trim().toLowerCase(), rf=(document.getElementById('au-role')||{}).value||'';
+  var all=(db.users||[]).filter(function(u){ return u.role==='teacher'||u.role==='student'; });
+  function hit(u){ if(rf&&u.role!==rf) return false; if(!q) return true; return (String(u.name||'')+' '+String(u.login||'')+' '+String(u.cls||'')).toLowerCase().indexOf(q)>=0; }
+  var owners=all.filter(function(u){ return u.role==='teacher'&&u.school&&!u.parentId; })
+    .sort(function(a,b){ return String(a.maktab||a.name).localeCompare(String(b.maktab||b.name),'uz'); });
+  var byId={}, byName={}; owners.forEach(function(o){ byId[o.id]=o; var n=normSchool(o.maktab||o.name); if(n&&!byName[n]) byName[n]=o; });
+  var groups={}; owners.forEach(function(o){ groups[o.id]={o:o,teach:[],st:[]}; });
+  var rest={teach:[],st:[]};
+  all.forEach(function(u){
+    if(byId[u.id]) return;
+    var o=null;
+    if(u.role==='teacher') o=(u.parentId&&byId[u.parentId])||byName[normSchool(u.maktab)]||null;
+    else o=(u.schoolId&&byId[u.schoolId])||null;
+    var g=o?groups[o.id]:rest; (u.role==='teacher'?g.teach:g.st).push(u);
+  });
+  function stHtml(st){
+    var cls={}; st.forEach(function(u){ var c=u.cls||'Sinfsiz'; (cls[c]=cls[c]||[]).push(u); });
+    return _clsSort(Object.keys(cls)).map(function(c){
+      var l=cls[c].sort(function(a,b){ return String(a.name).localeCompare(String(b.name),'uz'); });
+      return '<div style="margin:10px 0 4px;font-weight:700">'+_cEsc(c)+' <span class="ts tm" style="font-weight:400">&#8212; '+l.length+' ta o\'quvchi</span></div>'+_auTable(l);
+    }).join('');
+  }
+  function block(key,title,sub,owner,teach,st){
+    var oh=owner&&hit(owner), th=teach.filter(hit), sh=st.filter(hit);
+    if((q||rf)&&!oh&&!th.length&&!sh.length) return '';
+    var open=(q?true:!!_auOpen[key]);
+    var body='';
+    if(owner&&(oh||!(q||rf))) body+='<div style="margin:6px 0 4px;font-weight:700">Maktab hisobi</div>'+_auTable([owner]);
+    if(th.length) body+='<div style="margin:12px 0 4px;font-weight:700">Ustozlar <span class="ts tm" style="font-weight:400">('+th.length+')</span></div>'+_auTable(th.sort(function(a,b){ return String(a.name).localeCompare(String(b.name),'uz'); }));
+    if(sh.length) body+='<div style="margin:12px 0 0;font-weight:700">O\'quvchilar <span class="ts tm" style="font-weight:400">('+sh.length+')</span></div>'+stHtml(sh);
+    if(!body) body='<p class="ts tm">Hali hech kim yo\'q</p>';
+    return '<details class="au-sch" data-k="'+_cEsc(key)+'"'+(open?' open':'')+' ontoggle="_auToggle(this.dataset.k,this)" style="border:1px solid var(--bdr);border-radius:12px;padding:10px 12px;margin-bottom:10px">'+
+      '<summary style="cursor:pointer;font-size:15px"><b>'+title+'</b> <span class="ts tm">'+sub+'</span></summary><div style="margin-top:8px">'+body+'</div></details>';
+  }
+  var html=owners.map(function(o){ var g=groups[o.id];
+    return block(o.id,'&#x1F3EB; '+_cEsc(o.maktab||o.name),'&#8212; '+g.teach.length+' ustoz, '+g.st.length+' o\'quvchi'+(o.approved===false?' &#183; <span style="color:var(--err)">tasdiqlanmagan</span>':''),o,g.teach,g.st); }).join('');
+  if(rest.teach.length||rest.st.length) html+=block('_rest','&#x1F4C2; Maktabga biriktirilmagan','&#8212; '+rest.teach.length+' ustoz, '+rest.st.length+' o\'quvchi',null,rest.teach,rest.st);
+  host.innerHTML=html||'<p class="ts tm" style="text-align:center;padding:14px">'+(q||rf?'Hech narsa topilmadi':'Foydalanuvchilar yo\'q')+'</p>';
 }
 function _promoteCls(c){   // "5A" -> "6A"; 11-sinf va raqamsiz -> null
   var m=/^(\d{1,2})(.*)$/.exec(String(c||'').trim()); if(!m) return null;
