@@ -819,6 +819,14 @@ html[data-px=night] #tab-rg.on{background:#7a4fd6!important;color:#fff!important
     <button class="btn bpu bsm" onclick="addStaff()">Qo'shish</button>
     <div id="staff-msg"></div>
   </div>
+  <div class="card" id="mysc-card">
+    <h3 style="margin:0 0 8px">&#x1F3EB; Maktabingiz sinflari</h3>
+    <p class="ts tm" style="margin:0 0 10px">O'quvchilar ro'yxatdan o'tganda shu sinflardan birini tanlaydi, ustozlar testni shu sinflarga beradi.</p>
+    <div id="mysc-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+    <div class="fg"><label>Yangi sinf (bir nechtasini vergul bilan: 5A, 5B, 6-Alfa)</label><input type="text" id="mysc-inp" placeholder="Masalan: 5A, 5B" onkeydown="if(event.key==='Enter'){event.preventDefault();myScAdd();}"></div>
+    <button class="btn bpu bsm" onclick="myScAdd()">+ Qo'shish</button>
+    <div id="mysc-msg"></div>
+  </div>
   <div class="card" id="sheets-card">
     <h3 style="margin:0 0 8px">&#x1F4CA; Google Sheets'ga natijalar</h3>
     <div id="sheets-ok" style="display:none"><div class="alt as">&#x2705; Google Sheets ulangan. Har yangi natija jadvalga o'zi yoziladi.</div><button class="btn bs bsm mt8" onclick="sheetsReconf()">Havolani o'zgartirish / ajratish</button></div>
@@ -1403,7 +1411,7 @@ var INIT_META = [{"topic": "Guruhlash qonuni", "questionsToAsk": 20}, {"topic": 
 
 var SK = 'edutest_v3';
 // APP_VER sw.js dagi CACHE bilan bir xil bo'lishi SHART (sw versiyasini oshirganda buni ham oshiring)
-var APP_VER = 'bilimtest-v179';
+var APP_VER = 'bilimtest-v180';
 (function(){
   try{
     if('serviceWorker' in navigator && navigator.serviceWorker.controller) return; // SW bor - o'zining yangilanish banneri ishlaydi
@@ -3043,7 +3051,7 @@ function _fillSchoolSel(){
 }
 function _schoolOwnClasses(ownerId){   // tanlangan maktab sinflari: admin ro'yxati yoki shu maktab ustozlarining sinflari
   var db=getDBro(), o=(db.users||[]).find(function(u){ return u.id===ownerId; }); if(!o) return [];
-  var e=(db.schoolClasses||{})[normSchool(o.maktab)];
+  var e=(db.schoolClasses||{})[normSchool(o.maktab||o.name)];
   if(e&&Array.isArray(e.classes)&&e.classes.length) return _clsSort(e.classes.slice());
   var ids={}, out=[]; (db.users||[]).forEach(function(u){ if(u.id===ownerId||u.parentId===ownerId){ ids[u.id]=1; userClassList(u).forEach(function(c){ if(out.indexOf(c)<0) out.push(c); }); } });
   (db.topicsMeta||[]).forEach(function(m){ if(m&&ids[m.teacherId]&&Array.isArray(m.classes)) m.classes.forEach(function(c){ if(c&&out.indexOf(c)<0) out.push(c); }); });
@@ -3439,7 +3447,7 @@ function showStaffPicker(){
   var us=document.getElementById('sheets-url'); if(us) us.value=ME.sheetsUrl||''; sheetsUI();
   var sc=document.getElementById('sheets-code'); if(sc&&!sc.value) sc.value=SHEETS_CODE;
   document.getElementById('nav-user').textContent=ME.name+' (Ustozlar)';
-  resetTheme(); renderStaffList(); showPg('pg-staff');
+  resetTheme(); renderStaffList(); try{ renderMySchoolCls(); }catch(e){} showPg('pg-staff');
 }
 function renderStaffList(){
   var host=document.getElementById('staff-list'); if(!host) return;
@@ -6773,6 +6781,7 @@ function _cpRender(){
     html+='<div class="fg" style="margin-bottom:12px"><label style="text-transform:none;font-size:14px">'+_cEsc(r.topic)+'</label><div style="display:flex;flex-wrap:wrap;gap:6px">'+
       st.opts.map(function(c){ var on=r.sel.indexOf(c)>=0; return '<button type="button" onclick="_cpToggle('+ri+',\''+encodeURIComponent(c)+'\')" style="padding:6px 12px;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border:2px solid '+(on?'var(--pri)':'var(--bdr)')+';background:'+(on?'var(--pri)':'transparent')+';color:'+(on?'#fff':'inherit')+'">'+(on?'&#10003; ':'')+_cEsc(c)+'</button>'; }).join('')+'</div></div>';
   });
+  if(_mySchoolName()) html+='<div style="display:flex;gap:6px;margin:4px 0 12px"><input type="text" id="cp-new" placeholder="Ro\'yxatda yo\'q sinf (masalan: 5-Alfa)" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_cpAddCls();}"><button type="button" class="btn bs bsm" onclick="_cpAddCls()">+ Sinf qo\'shish</button></div>';
   var ready=st.rows.every(function(r){ return r.sel.length; });
   html+='<div id="cp-err" class="ts" style="color:var(--err);min-height:18px"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn bpu" onclick="_cpSave()"'+(ready?'':' style="opacity:.6"')+'>Saqlash</button></div></div>';
   el.innerHTML=html;
@@ -8264,8 +8273,67 @@ function schoolClassesFor(maktab){
   var e=(getDB().schoolClasses||{})[normSchool(maktab)];
   return (e&&Array.isArray(e.classes))?e.classes.slice():[];
 }
+// 2026-12-01: maktab hisobi (va uning ustoz profillari) O'Z maktabining sinflarini qo'shadi
+function _mySchoolOwner(){
+  if(!ME||ME.role!=='teacher') return null;
+  var o=ME.parentId?(getDBro().users||[]).find(function(u){ return u.id===ME.parentId; }):ME;
+  return (o&&o.school&&!o.parentId)?o:null;
+}
+function _mySchoolName(){ var o=_mySchoolOwner(); return o?String(o.maktab||o.name||'').trim():''; }
+function _mySchoolUsed(){   // maktab ustozlari mavzularida ishlatilgan sinflar
+  var o=_mySchoolOwner(); if(!o) return [];
+  var db=getDBro(), ids={}, out=[];
+  (db.users||[]).forEach(function(u){ if(u.id===o.id||u.parentId===o.id){ ids[u.id]=1; userClassList(u).forEach(function(c){ if(out.indexOf(c)<0) out.push(c); }); } });
+  (db.topicsMeta||[]).forEach(function(m){ if(m&&ids[m.teacherId]&&Array.isArray(m.classes)) m.classes.forEach(function(c){ if(c&&out.indexOf(c)<0) out.push(c); }); });
+  return out;
+}
+function _myScAddList(list){   // ro'yxat bo'sh bo'lsa hozir ko'rinayotgan sinflar ham saqlanadi (hech biri yo'qolmaydi)
+  var nm=_mySchoolName(); if(!nm||!list.length) return 0;
+  var db=getDB(); db.schoolClasses=db.schoolClasses||{}; var k=normSchool(nm);
+  var e=db.schoolClasses[k];
+  if(!e||!Array.isArray(e.classes)||!e.classes.length){ e={name:nm,classes:_mySchoolUsed()}; if(!e.classes.length) e.classes=STD_CLASSES.slice(); }
+  var add=0; list.forEach(function(c){ if(e.classes.indexOf(c)<0){ e.classes.push(c); add++; } });
+  e.name=nm; _clsSort(e.classes); db.schoolClasses[k]=e;
+  saveDB(db); return add;
+}
+function renderMySchoolCls(){
+  var card=document.getElementById('mysc-card'), box=document.getElementById('mysc-list'); if(!card||!box) return;
+  var nm=_mySchoolName(); if(!nm){ card.style.display='none'; return; } card.style.display='';
+  var own=schoolClassesFor(nm), list=own.length?own:(_mySchoolUsed().length?_mySchoolUsed():STD_CLASSES.slice());
+  box.innerHTML=(own.length?'':'<div class="ts tm" style="width:100%">Hozircha standart sinflar ko\'rsatilmoqda. O\'z sinfingizni qo\'shsangiz ro\'yxat saqlanadi.</div>')+
+    _clsSort(list.slice()).map(function(c){ return '<span style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:9px;border:1.5px solid var(--bdr);font-weight:700;font-size:13px">'+_cEsc(c)+
+      (own.length?'<button type="button" title="Olib tashlash" onclick="myScDel(\''+encodeURIComponent(c)+'\')" style="border:none;background:none;cursor:pointer;color:var(--err);padding:0 0 0 4px">&#x2715;</button>':'')+'</span>'; }).join('');
+}
+function myScAdd(){
+  var inp=document.getElementById('mysc-inp'), msg=document.getElementById('mysc-msg');
+  var list=_scParseTyped(inp&&inp.value);
+  if(!list.length){ msg.innerHTML='<div class="alt aw mt8">Sinf nomini yozing (masalan: 5A)</div>'; return; }
+  var n=_myScAddList(list); inp.value='';
+  msg.innerHTML='<div class="alt as mt8">'+(n?n+' ta sinf qo\'shildi: '+_cEsc(list.join(', ')):'Bu sinflar allaqachon bor')+'</div>';
+  renderMySchoolCls();
+}
+function myScDel(enc){
+  var c=decodeURIComponent(enc), nm=_mySchoolName(); if(!nm) return;
+  var db=getDB(), e=(db.schoolClasses||{})[normSchool(nm)]; if(!e) return;
+  var used=(getDBro().users||[]).filter(function(u){ return u.role==='student'&&u.cls===c&&(u.schoolId===_mySchoolOwner().id||!u.schoolId); }).length;
+  if(!confirm(c+" sinfini ro'yxatdan olib tashlaysizmi?"+(used?"\n\nDiqqat: bu sinfda "+used+" ta o'quvchi bor (ular o'chmaydi).":""))) return;
+  e.classes=e.classes.filter(function(x){ return x!==c; });
+  saveDB(db); renderMySchoolCls();
+}
+function _cpAddCls(){
+  var inp=document.getElementById('cp-new'), list=_scParseTyped(inp&&inp.value); if(!list.length) return;
+  _myScAddList(list);
+  var st=_cpState; if(!st) return;
+  list.forEach(function(c){ if(st.opts.indexOf(c)<0) st.opts.push(c); }); _clsSort(st.opts);
+  _cpRender();
+}
 function allClassOptions(){
   if(ME&&ME.role==='teacher'){
+    var _sn=_mySchoolName();
+    if(_sn){
+      var own=schoolClassesFor(_sn); if(own.length) return _clsSort(own);
+      var u2=STD_CLASSES.slice(); _mySchoolUsed().forEach(function(c){ if(u2.indexOf(c)<0) u2.push(c); }); return _clsSort(u2);
+    }
     var ac=_adminClasses(ME.maktab);
     if(ac.length) return _clsSort(ac);   // eski sinflar ko'rinmaydi
   }
